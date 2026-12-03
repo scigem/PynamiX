@@ -36,6 +36,8 @@ __all__ = [
     "taper",
     "periodogram",
     "welch_psd2d",
+    "welch_cross_psd2d",
+    "subtract_noise_floor",
     "deconvolve_pixel_mtf",
     "deconvolve_gaussian_mtf",
     "pixel_mtf2",
@@ -175,6 +177,83 @@ def welch_psd2d(
             n += 1
     assert acc is not None
     return Psd2D(qx=pg.qx, qy=pg.qy, P=acc / n, p=p, n_avg=n)
+
+
+def welch_cross_psd2d(
+    X1: np.ndarray,
+    X2: np.ndarray,
+    p: float,
+    roi: int = 512,
+    overlap: float = 0.5,
+    window: str = "tukey",
+    alpha: float = 0.25,
+) -> Psd2D:
+    r"""Noise-floor-free PSD from two independent exposures of the same structure.
+
+    Split one exposure into two frames of half the dose, ``X1`` and ``X2``, of
+    an *unchanged* packing.  Their photon noise is independent, so the real part
+    of the cross-spectrum,
+
+    .. math:: \hat P_{12}(\bm q) = \mathrm{Re}\,\tilde X_1^*(\bm q)\,\tilde X_2(\bm q),
+
+    has expectation equal to the structural PSD with no noise term at all.  This
+    needs no model of the detector: it holds whether the noise is white (photon
+    counting) or coloured by scintillator blur (flat panels), where a flat floor
+    from :func:`pynamix.spectral.detector.noise_psd_field` is wrong.  Each half
+    carries twice the noise variance of the full exposure, so the scatter of the
+    estimate is the same as that of a periodogram of the summed frames after an
+    exact floor subtraction.
+
+    Normalised exactly as :func:`welch_psd2d`, and returned as a :class:`Psd2D`
+    so the rest of the pipeline is unchanged.  Individual bins can be negative.
+    """
+    X1 = np.asarray(X1, dtype=float)
+    X2 = np.asarray(X2, dtype=float)
+    if X1.shape != X2.shape:
+        raise ValueError("frames must have the same shape")
+    ny, nx = X1.shape
+    roi = min(roi, ny, nx)
+    step = max(1, int(round(roi * (1.0 - overlap))))
+    ys = list(range(0, ny - roi + 1, step)) or [0]
+    xs = list(range(0, nx - roi + 1, step)) or [0]
+    W = _window2d((roi, roi), window, alpha)
+    sw = W.sum()
+    norm = (p**2) / (W**2).sum()
+    acc = np.zeros((roi, roi))
+    n = 0
+    for y0 in ys:
+        for x0 in xs:
+            a = X1[y0 : y0 + roi, x0 : x0 + roi]
+            b = X2[y0 : y0 + roi, x0 : x0 + roi]
+            fa = np.fft.fft2(W * (a - (W * a).sum() / sw))
+            fb = np.fft.fft2(W * (b - (W * b).sum() / sw))
+            acc += np.real(fb * np.conj(fa)) * norm
+            n += 1
+    return Psd2D(
+        qx=2.0 * np.pi * np.fft.fftfreq(roi, d=p),
+        qy=2.0 * np.pi * np.fft.fftfreq(roi, d=p),
+        P=acc / n,
+        p=p,
+        n_avg=n,
+    )
+
+
+def subtract_noise_floor(psd: Psd2D, P_noise: float | np.ndarray) -> Psd2D:
+    r"""Remove the photon-noise floor from a 2-D PSD **before** any MTF division.
+
+    Photon noise is independent from pixel to pixel, so it does not pass through
+    the pixel aperture: on the detector its PSD is flat at ``P_noise``.  After
+    :func:`deconvolve_pixel_mtf` it is ``P_noise / |M_pix|^2``, which at
+    ``0.6 q_Nyquist`` is about 1.35 times ``P_noise`` along the axes and 1.8
+    times on the diagonals.  Subtracting a scalar after deconvolution and radial
+    averaging (the ``P_noise`` argument of the :mod:`.invert` estimators) therefore
+    under-subtracts exactly where the high-``q`` fits work.  Subtract here, then
+    deconvolve, and pass ``P_noise=0`` downstream.
+
+    ``P_noise`` may be an array on the same grid, for a measured (coloured)
+    noise power spectrum, e.g. from the difference of two flat fields.
+    """
+    return Psd2D(psd.qx, psd.qy, psd.P - P_noise, psd.p, psd.n_avg)
 
 
 def _sinc(u: np.ndarray) -> np.ndarray:

@@ -285,6 +285,17 @@ def fit_self_term(
     equally, so the concentration ratio is considerably more accurate than
     either amplitude alone.
 
+    The photon-noise floor must be removed, and this band is where it matters
+    most.  With no subtraction the large-species concentration reads high by
+    0.025 at :math:`N_0=10^4` and 0.14 at :math:`10^3` (bidisperse Poisson
+    spheres, ``R = 2``, 32 px per small diameter).  A scalar ``P_noise`` here is
+    applied after the pixel-MTF division and under-subtracts; it still leaves
+    +0.034 at :math:`10^3`.  Prefer removing the floor on the 2-D grid with
+    :func:`pynamix.spectral.psd.subtract_noise_floor` before
+    :func:`~pynamix.spectral.psd.deconvolve_pixel_mtf`, or avoiding it with
+    :func:`~pynamix.spectral.psd.welch_cross_psd2d`; both leave no detectable
+    bias at :math:`N_0 \ge 10^3`.
+
     Returns ``{diameter: phi_a}``.
     """
     diameters = list(np.atleast_1d(diameters))

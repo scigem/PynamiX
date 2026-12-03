@@ -57,12 +57,15 @@ from .psd import (
     deconvolve_pixel_mtf,
     periodogram,
     radial_average,
+    subtract_noise_floor,
+    welch_cross_psd2d,
     welch_psd2d,
 )
 from .units import form_factor, sauter_diameter, specific_surface, sphere_volume
 from .velocity import (
     cross_spectrum,
     fit_species_displacements,
+    fit_species_displacements_ml,
     species_weights,
     suggest_band,
     welch_cross_spectrum,
@@ -92,6 +95,8 @@ __all__ = [
     "concentration_from_self_term",
     "periodogram",
     "welch_psd2d",
+    "welch_cross_psd2d",
+    "subtract_noise_floor",
     "radial_average",
     "deconvolve_pixel_mtf",
     "deconvolve_gaussian_mtf",
@@ -104,4 +109,5 @@ __all__ = [
     "species_weights",
     "suggest_band",
     "fit_species_displacements",
+    "fit_species_displacements_ml",
 ]
